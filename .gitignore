@@ -224,3 +224,4 @@ __marimo__/
 .DS_Store
 paper_state.json
 paper_log.csv
+paper_out.txt
