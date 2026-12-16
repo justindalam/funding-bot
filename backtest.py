@@ -1,136 +1,125 @@
-import time
-from collections import defaultdict
-import requests
+import argparse,json
+from collections import deque
+from fundbot.config import Config,ASSETS,HOUR,DAY
+from fundbot.market import API,refresh
+from fundbot.store import Store
+from fundbot.engine import step,new_state,equity
+from fundbot.runner import now_hour
+from fundbot.reporting import per_asset_results
 
-API = "https://api.hyperliquid.xyz/info"
-ASSETS = ["HYPE", "ZEC", "NEAR", "PURR", "BTC", "ETH", "SOL", "ENA", "PUMP", "XPL", "FARTCOIN"]
-CAPITAL = 10000.0
-MAX_POS = 3
-ENTRY = 10.0
-EXIT = 6.0
-ROTATE_GAP = 5.0
-MIN_HOLD_DAYS = 14
-FEE_HALF = 0.00115
-WARMUP = 30
+def validate_candles(asset, leg, candles, warm, end):
+    """Accept a shorter listing prefix, never a gap or an incomplete tail."""
+    # The replay uses completed candles with close keys in (warm, end].
+    candles = {h: row for h, row in candles.items() if warm < h <= end}
+    if not candles:
+        raise ValueError(f'{asset}: no {leg} candles in requested window')
+    first = min(candles)
+    if any(h % HOUR for h in candles):
+        raise ValueError(f'{asset}: off-grid {leg} candle timestamps')
+    expected = (end - first) // HOUR + 1
+    if len(candles) != expected:
+        missing = next(h for h in range(first, end + 1, HOUR) if h not in candles)
+        raise ValueError(
+            f'{asset}: incomplete {leg} candles: loaded {len(candles)}/{expected} '
+            f'from first close {first} through {end}; first missing close {missing}')
+    return candles, expected
 
-def post(payload):
-    r = requests.post(API, json=payload, timeout=30)
-    r.raise_for_status()
-    return r.json()
 
-def funding_history(coin, start_ms):
-    rows, start = [], start_ms
-    while True:
-        batch = post({"type": "fundingHistory", "coin": coin, "startTime": start})
-        if not batch:
-            break
-        rows.extend(batch)
-        if len(batch) < 500:
-            break
-        start = batch[-1]["time"] + 1
-    return rows
+def load_candles(api, asset, leg, coin, warm, end):
+    candles, expected = validate_candles(asset, leg, api.candles(coin, warm, end), warm, end)
+    first = min(candles)
+    if first > warm + HOUR:
+        # A truncated API response can masquerade as a new listing. Probe
+        # the missing prefix separately; only accept it if no earlier candle
+        # exists in the requested window according to the second response.
+        earlier = api.candles(coin, warm, first - HOUR)
+        if any(warm < h < first for h in earlier):
+            raise ValueError(f'{asset}: incomplete {leg} candles: earlier candles exist before first returned close {first}')
+    return candles, expected
 
-def load(assets, days):
-    now = int(time.time() * 1000)
-    start = now - days * 24 * 3600 * 1000
-    data = {}
-    for coin in assets:
-        by_date = defaultdict(list)
-        for h in funding_history(coin, start):
-            d = time.strftime("%Y-%m-%d", time.gmtime(h["time"] / 1000))
-            by_date[d].append(float(h["fundingRate"]))
-        data[coin] = by_date
-        time.sleep(0.1)
-    return data
 
-def trailing(by_date, dates, idx, window):
-    rates = []
-    for d in dates[max(0, idx - window):idx]:
-        rates.extend(by_date.get(d, []))
-    if len(rates) < 24 * (window - 1):
-        return None
-    return sum(rates) / len(rates) * 24 * 365 * 100
+def load_history(api, store, metadata, warm, end, benchmark=None):
+    """Validate every strategy asset before the engine is allowed to replay."""
+    series, funding, prices, candle_counts = {}, {}, {}, {}
+    requested = dict.fromkeys((*ASSETS, *([benchmark] if benchmark else [])))
+    for name in requested:
+        try:
+            m = metadata.get(name, {})
+            if not m.get('spot_coin'):
+                raise ValueError('no approved spot pair')
+            rates = dict(refresh(store, api, name, warm, end))
+            if not rates:
+                raise ValueError('no funding settlements in requested window')
+            sp, sp_expected = load_candles(api, name, 'spot', m['spot_coin'], warm, end)
+            pp, pp_expected = load_candles(api, name, 'perp', name, warm, end)
+            # Each leg has its own first available candle (wrapped spot may list later).
+            marks = {h: v['close'] for h, v in pp.items()}
+        except Exception as e:
+            if name in ASSETS:
+                raise RuntimeError(f'Backtest aborted: required asset {name} failed to load: {e}') from e
+            # A separately requested benchmark is not part of the strategy universe.
+            print(f'Optional benchmark {name} unavailable: {e}')
+            continue
+        series[name] = (sp, pp)
+        funding[name] = rates
+        prices[name] = marks
+        candle_counts[name] = dict(
+            spot=len(sp), perp=len(pp), funding=len(rates),
+            spot_expected=sp_expected, perp_expected=pp_expected,
+            spot_first_close_ms=min(sp), perp_first_close_ms=min(pp),
+            last_close_ms=end)
+        print(name, len(sp), len(pp), len(rates))
+    return series, funding, prices, candle_counts
+
 
 def main():
-    data = load(ASSETS, 120)
-    dates = sorted(data["HYPE"].keys())
-    trade_dates = dates[WARMUP:]
-    print(f"Warmup: {dates[0]} to {dates[WARMUP - 1]}")
-    print(f"Tradable window: {trade_dates[0]} to {trade_dates[-1]} ({len(trade_dates)} days), capital ${CAPITAL:,.0f}")
-
-    positions = {}
-    funding_total = 0.0
-    fees_total = 0.0
-    trades = 0
-    per_asset = defaultdict(float)
-
-    for idx, day in enumerate(dates):
-        if idx < WARMUP:
-            continue
-        for asset, pos in positions.items():
-            day_rates = data[asset].get(day, [])
-            gain = sum(day_rates) * pos["notional"]
-            funding_total += gain
-            per_asset[asset] += gain
-            pos["held_days"] += 1
-            pos["neg_streak"] = pos["neg_streak"] + 1 if day_rates and sum(day_rates) < 0 else 0
-
-        avg7, avg30 = {}, {}
-        for asset in ASSETS:
-            a7 = trailing(data[asset], dates, idx + 1, 7)
-            a30 = trailing(data[asset], dates, idx + 1, 30)
-            if a7 is not None and a30 is not None:
-                avg7[asset] = a7
-                avg30[asset] = a30
-
-        for asset in list(positions.keys()):
-            a = avg7.get(asset)
-            pos = positions[asset]
-            forced = pos["neg_streak"] >= 3
-            if a is not None and (forced or (pos["held_days"] >= MIN_HOLD_DAYS and a < EXIT)):
-                fees_total += FEE_HALF * pos["notional"]
-                del positions[asset]
-                trades += 1
-
-        ranked = sorted(avg7.items(), key=lambda kv: kv[1], reverse=True)
-        for asset, a in ranked:
-            if asset in positions or a < ENTRY or avg30.get(asset, 0) < ENTRY:
-                continue
-            if len(positions) < MAX_POS:
-                notional = CAPITAL / MAX_POS
-                positions[asset] = {"notional": notional, "held_days": 0, "neg_streak": 0}
-                fees_total += FEE_HALF * notional
-                trades += 1
-            else:
-                weakest = min(positions.items(), key=lambda kv: avg7.get(kv[0], -999))
-                if a - avg7.get(weakest[0], -999) >= ROTATE_GAP and weakest[1]["held_days"] >= MIN_HOLD_DAYS:
-                    fees_total += FEE_HALF * weakest[1]["notional"]
-                    del positions[weakest[0]]
-                    trades += 1
-                    notional = CAPITAL / MAX_POS
-                    positions[asset] = {"notional": notional, "held_days": 0, "neg_streak": 0}
-                    fees_total += FEE_HALF * notional
-                    trades += 1
-
-    for asset, pos in positions.items():
-        fees_total += FEE_HALF * pos["notional"]
-
-    net = funding_total - fees_total
-    print(f"\nRULES PORTFOLIO (v3, fair window)")
-    print(f"  Funding collected: ${funding_total:,.2f}")
-    print(f"  Fees paid:         ${fees_total:,.2f} across {trades} entries/exits")
-    print(f"  Net:               ${net:,.2f}  ({net / CAPITAL * 100:.2f}% over the tradable window)")
-
-    hype_rates = []
-    for d in trade_dates:
-        hype_rates.extend(data["HYPE"].get(d, []))
-    bench = sum(hype_rates) * CAPITAL - 0.0023 * CAPITAL
-    print(f"\nBENCHMARK (carry HYPE only, same tradable window)")
-    print(f"  Net:               ${bench:,.2f}  ({bench / CAPITAL * 100:.2f}% over the tradable window)")
-
-    print(f"\nFunding by asset:")
-    for asset, gain in sorted(per_asset.items(), key=lambda kv: kv[1], reverse=True):
-        print(f"  {asset:<10} ${gain:,.2f}")
-
-if __name__ == "__main__":
-    main()
+    p=argparse.ArgumentParser();p.add_argument('--days',type=int,default=90);p.add_argument('--benchmark',default='HYPE',help='Asset name or none');p.add_argument('--strict-oi',action='store_true',help='Reject assets lacking historical OI (currently all)');p.add_argument('--execution',choices=['taker','maker'],default=Config().execution_mode);p.add_argument('--margin-mode',choices=['isolated','shared'],default=Config().margin_mode);a=p.parse_args()
+    if not 1<=a.days<=170: p.error('days must be 1–170 (hourly candle limit)')
+    cfg=Config(execution_mode=a.execution,margin_mode=a.margin_mode); api=API(); store=Store('data/cache.sqlite'); end=now_hour()-HOUR; start=end-a.days*DAY; warm=start-30*DAY
+    benchmark=a.benchmark.upper(); benchmark=None if benchmark=='NONE' else benchmark
+    try:
+        metadata=api.markets()
+        series,funding,prices,candle_counts=load_history(api,store,metadata,warm,end,benchmark)
+    finally:
+        store.close()
+    if not series: raise RuntimeError('No usable asset history')
+    if benchmark and benchmark not in series: print(f'Benchmark {benchmark} unavailable; continuing without it'); benchmark=None
+    states=[new_state(cfg) for _ in range(2 if benchmark else 1)]; curves=[]; events=[]; windows={a:deque() for a in series}
+    for t in range(warm+HOUR,end+1,HOUR):
+        markets={}; hist={}
+        for name,(sp,pp) in series.items():
+            if t in funding[name]: windows[name].append((t,funding[name][t]))
+            while windows[name] and windows[name][0][0]<=t-30*DAY: windows[name].popleft()
+            hist[name]=list(windows[name]);
+            if t not in sp or t not in pp: continue
+            # Historical OI and order books are unavailable. Use only trailing candle volumes,
+            # a stated OI proxy, current listing map, and participation slippage; never current volume.
+            sv=[sp[h]['volume'] for h in range(t-23*HOUR,t+1,HOUR) if h in sp]; pv=[pp[h]['volume'] for h in range(t-23*HOUR,t+1,HOUR) if h in pp]
+            if len(sv)<24 or len(pv)<24: continue
+            markets[name]={**metadata[name],'spot':sp[t]['close'],'perp':pp[t]['close'],'mark':pp[t]['close'],'high':pp[t]['high'],'spot_volume':sum(sv),'perp_volume':sum(pv),'oi':None,'allow_unknown_oi':not a.strict_oi,'historical':True,'spot_candle':sp[t],'perp_candle':pp[t]}
+        if t<start: continue
+        for i,s in enumerate(states):
+            step(s,cfg,t,markets if i else {k:v for k,v in markets.items() if k in ASSETS},hist if i else {k:v for k,v in hist.items() if k in ASSETS},prices,lambda k,a,d:events.append(dict(t=t,portfolio=i,kind=k,asset=a,detail=d)),benchmark=i==1,finish=t==end,benchmark_asset=benchmark)
+        curves.append(dict(t=t,strategy=equity(states[0],markets),**({'benchmark':equity(states[1],markets)} if benchmark else {})))
+    if benchmark and not any(e['portfolio']==1 and e['kind']=='entry' for e in events):
+        print('Benchmark could not enter; reporting strategy only'); benchmark=None; states=states[:1]
+        for row in curves: row.pop('benchmark',None)
+    results={}
+    for i,label in enumerate(('strategy','benchmark') if benchmark else ('strategy',)):
+        s=states[i]; values=[x[label] for x in curves]; peak=cfg.capital; dd=0
+        for v in values: peak=max(peak,v); dd=max(dd,1-v/peak)
+        results[label]=dict(equity=values[-1],return_pct=(values[-1]/cfg.capital-1)*100,funding=s['funding'],estimated_cost=s['cost'],impact_cost=s.get('impact_cost',0.),cost_breakdown=dict(fees=sum(v['fees'] for v in s.get('execution_costs',{}).values()),base_execution_shortfall=sum(v['shortfall'] for v in s.get('execution_costs',{}).values())-s.get('impact_cost',0.),impact=s.get('impact_cost',0.)),execution_costs=s.get('execution_costs',{}),max_drawdown_pct=dd*100,halted=s['halt'],open_positions=list(s['positions']),per_asset=per_asset_results(s))
+    results['configured_assets']=list(ASSETS)
+    results['loaded_assets']=list(series)
+    results['candle_counts']=candle_counts
+    results['history_window']=dict(warm_start_ms=warm,replay_start_ms=start,end_ms=end,full_window_candles=(end-warm)//HOUR)
+    results['margin_mode']=cfg.margin_mode
+    results['execution_mode']=cfg.execution_mode
+    results['benchmark_asset']=benchmark
+    results['historical_oi_policy']='reject unknown' if a.strict_oi else 'unknown; filter bypassed (optimistic)'
+    if benchmark: results['difference_pct_points']=results['strategy']['return_pct']-results['benchmark']['return_pct']
+    results['assumptions']='Hourly close/volume proxies, current asset mapping, no historical OI or order books; base + participation slippage capped at 60bps per leg; modeled maintenance; benchmark uses same reserve and leverage.'
+    if cfg.execution_mode=='maker': results['assumptions']+=' Synthetic near touch (close +/- historical slippage); paired all-or-nothing strict crossing in later candle, no independent-leg/queue modeling; timeout taker proxy; maker impact charged separately at limit fill.'
+    with open('data/backtest.json','w') as f: json.dump(dict(results=results,curve=curves,events=events),f,indent=2)
+    print(json.dumps(results,indent=2))
+if __name__=='__main__': main()

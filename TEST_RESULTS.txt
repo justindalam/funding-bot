@@ -1,0 +1,180 @@
+Command: /usr/bin/python3 -m unittest discover -s tests -v
+Offline unit tests; no exchange or Telegram network calls during the unit suite.
+test_all_pinned_pairs (test_aliases.AliasTests.test_all_pinned_pairs) ... ok
+test_hype_purr_unchanged (test_aliases.AliasTests.test_hype_purr_unchanged) ... ok
+test_impostor_rejected (test_aliases.AliasTests.test_impostor_rejected) ... ok
+test_pin_wrong_token_fails_closed (test_aliases.AliasTests.test_pin_wrong_token_fails_closed) ... ok
+test_spot_balance_uses_pinned_token_index (test_aliases.AliasTests.test_spot_balance_uses_pinned_token_index) ... ok
+test_unmapped_highest_volume (test_aliases.AliasTests.test_unmapped_highest_volume) ... ok
+test_unmapped_pair_at_reused_pin (test_aliases.AliasTests.test_unmapped_pair_at_reused_pin) ... ok
+test_actual_mixed_maker_fills_fallback_entries_and_exits (test_asset_costs.AssetCostTests.test_actual_mixed_maker_fills_fallback_entries_and_exits) ... ok
+test_backtest_json_per_asset_strategy_benchmark_reconcile (test_asset_costs.AssetCostTests.test_backtest_json_per_asset_strategy_benchmark_reconcile) ... ok
+test_explicit_maker_taker_attribution_and_no_double_impact (test_asset_costs.AssetCostTests.test_explicit_maker_taker_attribution_and_no_double_impact) ... ok
+test_legacy_total_preserved_but_not_fabricated (test_asset_costs.AssetCostTests.test_legacy_total_preserved_but_not_fabricated) ... ok
+test_paper_book_fill_and_operator_exit_have_no_impact (test_asset_costs.AssetCostTests.test_paper_book_fill_and_operator_exit_have_no_impact) ... ok
+test_rotation_books_old_exit_and_new_entry_to_each_asset (test_asset_costs.AssetCostTests.test_rotation_books_old_exit_and_new_entry_to_each_asset) ... ok
+test_weekly_costs_net_and_cutoff_no_fills_clean (test_asset_costs.AssetCostTests.test_weekly_costs_net_and_cutoff_no_fills_clean) ... ok
+test_download_exception_aborts (test_backtest_universe.UniverseValidationTests.test_download_exception_aborts) ... ok
+test_empty_candle_response_aborts (test_backtest_universe.UniverseValidationTests.test_empty_candle_response_aborts) ... ok
+test_empty_funding_response_aborts (test_backtest_universe.UniverseValidationTests.test_empty_funding_response_aborts) ... ok
+test_failed_validation_does_not_write_report_or_replay (test_backtest_universe.UniverseValidationTests.test_failed_validation_does_not_write_report_or_replay) ... ok
+test_full_universe_records_counts (test_backtest_universe.UniverseValidationTests.test_full_universe_records_counts) ... ok
+test_interior_gap_aborts (test_backtest_universe.UniverseValidationTests.test_interior_gap_aborts) ... ok
+test_main_writes_loaded_assets_and_counts_to_json (test_backtest_universe.UniverseValidationTests.test_main_writes_loaded_assets_and_counts_to_json) ... ok
+test_missing_pair_aborts_even_if_other_asset_loaded (test_backtest_universe.UniverseValidationTests.test_missing_pair_aborts_even_if_other_asset_loaded) ... ok
+test_optional_external_benchmark_does_not_hide_required_asset_failure (test_backtest_universe.UniverseValidationTests.test_optional_external_benchmark_does_not_hide_required_asset_failure) ... ok
+test_short_tail_aborts (test_backtest_universe.UniverseValidationTests.test_short_tail_aborts) ... ok
+test_shorter_listing_prefix_allowed_per_leg (test_backtest_universe.UniverseValidationTests.test_shorter_listing_prefix_allowed_per_leg) ... ok
+test_shorter_listing_with_missing_tail_still_aborts (test_backtest_universe.UniverseValidationTests.test_shorter_listing_with_missing_tail_still_aborts) ... ok
+test_truncated_prefix_is_not_treated_as_short_listing (test_backtest_universe.UniverseValidationTests.test_truncated_prefix_is_not_treated_as_short_listing) ... ok
+test_block_does_not_halt_other_entries (test_batch.AssetBlockTests.test_block_does_not_halt_other_entries) ... ok
+test_blocked_rotation_and_pending_entry (test_batch.AssetBlockTests.test_blocked_rotation_and_pending_entry) ... ok
+test_recovery_requires_consecutive_hours (test_batch.AssetBlockTests.test_recovery_requires_consecutive_hours) ... ok
+test_topup_targets_thirty (test_batch.AssetBlockTests.test_topup_targets_thirty) ... ok
+test_default_posts_instead_of_filling (test_batch.DefaultExecutionTests.test_default_posts_instead_of_filling) ... ok
+test_book_fills_never_charge_impact (test_batch.HistoricalImpactTests.test_book_fills_never_charge_impact) ... ok
+test_impact_charged_and_attributed_on_entry_and_exit (test_batch.HistoricalImpactTests.test_impact_charged_and_attributed_on_entry_and_exit) ... ok
+test_maker_limit_unchanged_impact_cash_debit (test_batch.HistoricalImpactTests.test_maker_limit_unchanged_impact_cash_debit) ... ok
+test_participation_actual_fill_notional_and_cap (test_batch.HistoricalImpactTests.test_participation_actual_fill_notional_and_cap) ... ok
+test_negative_realized_exit_after_min_hold (test_batch.RealizedFundingTests.test_negative_realized_exit_after_min_hold) ... ok
+test_retains_ten_prior_days (test_batch.RealizedFundingTests.test_retains_ten_prior_days) ... ok
+test_seven_complete_days_excludes_today_and_older_days (test_batch.RealizedFundingTests.test_seven_complete_days_excludes_today_and_older_days) ... ok
+test_mode_mismatch_and_legacy (test_batch.SharedMarginTests.test_mode_mismatch_and_legacy) ... ok
+test_portfolio_guard_no_forced_exit (test_batch.SharedMarginTests.test_portfolio_guard_no_forced_exit) ... ok
+test_shared_spot_rise_avoids_isolated_breach (test_batch.SharedMarginTests.test_shared_spot_rise_avoids_isolated_breach) ... ok
+test_sizing_and_effective_ratio (test_batch.SharedMarginTests.test_sizing_and_effective_ratio) ... ok
+test_hourly_tracking_and_rolling_funding (test_batch.WeeklyTests.test_hourly_tracking_and_rolling_funding) ... ok
+test_weekly_schedule_and_command_and_heartbeat (test_batch.WeeklyTests.test_weekly_schedule_and_command_and_heartbeat) ... ENTRY    HYPE       taker fill; 187.992789 matched units; spot 10.01; short 9.99; margin 939.02; fee 2.1624
+Equity $9,994.08 | free cash $7,177.01 | funding $0.00 | positions ['HYPE']
+FUNDING  HYPE       +0.037599 at 3974400000 (price proxy)
+Equity $9,994.12 | free cash $7,177.01 | funding $0.04 | positions ['HYPE']
+FUNDING  HYPE       +0.037599 at 3978000000 (price proxy)
+Equity $9,994.15 | free cash $7,177.01 | funding $0.08 | positions ['HYPE']
+FUNDING  HYPE       +0.037599 at 3981600000 (price proxy)
+ok
+test_hour_alignment_and_duplicate_rows (test_candles.CandleTimestampTests.test_hour_alignment_and_duplicate_rows) ... ok
+test_missing_volume_candle_still_usable (test_candles.CandleTimestampTests.test_missing_volume_candle_still_usable) ... ok
+test_disabled_without_env (test_control.CommandTests.test_disabled_without_env) ... ok
+test_exit_all_and_unknown_help (test_control.CommandTests.test_exit_all_and_unknown_help) ... Equity $9,994.19 | free cash $7,177.01 | funding $0.11 | positions ['HYPE']
+EXIT     HYPE       operator exit; taker fill; fees 2.1614; short equity 935.26
+ok
+test_exit_nonheld_does_not_cancel_pending_entry (test_control.CommandTests.test_exit_nonheld_does_not_cancel_pending_entry) ... ok
+test_exit_pending_maker_under_both_halts (test_control.CommandTests.test_exit_pending_maker_under_both_halts) ... CANCEL   HYPE       Pending maker pair canceled by operator exit
+EXIT     HYPE       operator exit; taker fill; fees 2.1614; short equity 935.26
+ok
+test_halt_blocks_entries_resume_allows (test_control.CommandTests.test_halt_blocks_entries_resume_allows) ... ok
+test_halt_cancels_pending_entries_only (test_control.CommandTests.test_halt_cancels_pending_entries_only) ... CANCEL   BTC        Pending maker entry canceled by operator halt
+ok
+test_parse (test_control.CommandTests.test_parse) ... ok
+test_resume_preserves_engine_halt (test_control.CommandTests.test_resume_preserves_engine_halt) ... ok
+test_rollback_retains_queue_no_confirmation (test_control.CommandTests.test_rollback_retains_queue_no_confirmation) ... ok
+test_stale_quote_does_not_consume_command (test_control.CommandTests.test_stale_quote_does_not_consume_command) ... ok
+test_wrong_chat_silent_and_queue_only (test_control.CommandTests.test_wrong_chat_silent_and_queue_only) ... ok
+test_cache (test_engine.EngineTests.test_cache) ... ok
+test_capital_and_idempotency (test_engine.EngineTests.test_capital_and_idempotency) ... ok
+test_depth (test_engine.EngineTests.test_depth) ... ok
+test_downtime_and_price (test_engine.EngineTests.test_downtime_and_price) ... ok
+test_exit_releases_capital (test_engine.EngineTests.test_exit_releases_capital) ... ok
+test_fills (test_engine.EngineTests.test_fills) ... ok
+test_liquidation_halt (test_engine.EngineTests.test_liquidation_halt) ... ok
+test_margin_topup (test_engine.EngineTests.test_margin_topup) ... ok
+test_missing_history (test_engine.EngineTests.test_missing_history) ... ok
+test_missing_settlement (test_engine.EngineTests.test_missing_settlement) ... ok
+test_rotation_confirmation (test_engine.EngineTests.test_rotation_confirmation) ... ok
+test_transaction_rollback (test_engine.EngineTests.test_transaction_rollback) ... ok
+test_existing_offset_cache_refetched_without_touching_ledger (test_funding_history.FundingTimestampTests.test_existing_offset_cache_refetched_without_touching_ledger) ... ok
+test_pagination_uses_raw_cursor (test_funding_history.FundingTimestampTests.test_pagination_uses_raw_cursor) ... ok
+test_settlement_alignment_and_boundary (test_funding_history.FundingTimestampTests.test_settlement_alignment_and_boundary) ... ok
+test_default_is_maker (test_maker.MakerEngineTests.test_default_is_maker) ... ok
+test_delayed_fill_checks_current_isolated_margin (test_maker.MakerEngineTests.test_delayed_fill_checks_current_isolated_margin) ... ok
+test_halt_cancels_pending_entry (test_maker.MakerEngineTests.test_halt_cancels_pending_entry) ... ok
+test_historical_proxy (test_maker.MakerEngineTests.test_historical_proxy) ... ok
+test_maker_exit_and_mixed_cost_total (test_maker.MakerEngineTests.test_maker_exit_and_mixed_cost_total) ... ok
+test_maker_post_and_later_cross (test_maker.MakerEngineTests.test_maker_post_and_later_cross) ... ok
+test_never_fills_no_fallback_depth (test_maker.MakerEngineTests.test_never_fills_no_fallback_depth) ... ok
+test_no_prepost_candle_and_no_late_fill (test_maker.MakerEngineTests.test_no_prepost_candle_and_no_late_fill) ... ok
+test_risk_exit_bypasses_pending_maker (test_maker.MakerEngineTests.test_risk_exit_bypasses_pending_maker) ... ok
+test_runner_persists_alias_order_and_uses_aliased_candles (test_maker.MakerEngineTests.test_runner_persists_alias_order_and_uses_aliased_candles) ... ok
+test_slot_reservation (test_maker.MakerEngineTests.test_slot_reservation) ... ok
+test_timeout_walk_and_fee_attribution (test_maker.MakerEngineTests.test_timeout_walk_and_fee_attribution) ... ok
+test_touch_and_one_leg_cross_not_enough (test_maker.MakerEngineTests.test_touch_and_one_leg_cross_not_enough) ... ok
+test_full_resting_fill (test_maker.TestnetMakerTests.test_full_resting_fill) ... ok
+test_immediate_partial_with_oid_is_canceled (test_maker.TestnetMakerTests.test_immediate_partial_with_oid_is_canceled) ... ok
+test_immediate_partial_without_oid_is_ambiguous (test_maker.TestnetMakerTests.test_immediate_partial_without_oid_is_ambiguous) ... ok
+test_partial_net_spot_hedged_and_reconciled (test_maker.TestnetMakerTests.test_partial_net_spot_hedged_and_reconciled) ... ok
+test_partial_short_compensates_excess_spot_at_taker (test_maker.TestnetMakerTests.test_partial_short_compensates_excess_spot_at_taker) ... ok
+test_timeout_cancel_partial (test_maker.TestnetMakerTests.test_timeout_cancel_partial) ... ok
+test_timeout_cancel_zero (test_maker.TestnetMakerTests.test_timeout_cancel_zero) ... ok
+test_unknown_status_fails_closed (test_maker.TestnetMakerTests.test_unknown_status_fails_closed) ... ok
+test_funding_counted_once_in_effective_margin (test_shared_margin_replacement.SharedMarginReplacementTests.test_funding_counted_once_in_effective_margin) ... ok
+test_legacy_open_shared_state_requires_fresh_database (test_shared_margin_replacement.SharedMarginReplacementTests.test_legacy_open_shared_state_requires_fresh_database) ... ok
+test_required_both_legs_down_50pct_ratio_2_40_no_exit (test_shared_margin_replacement.SharedMarginReplacementTests.test_required_both_legs_down_50pct_ratio_2_40_no_exit) ... ok
+test_required_both_legs_up_100pct_ratio_0_60_no_exit (test_shared_margin_replacement.SharedMarginReplacementTests.test_required_both_legs_up_100pct_ratio_0_60_no_exit) ... ok
+test_required_entry_ratio_1_20_no_warning_no_block (test_shared_margin_replacement.SharedMarginReplacementTests.test_required_entry_ratio_1_20_no_warning_no_block) ... ok
+test_required_shared_topup_restores_ratio_0_40 (test_shared_margin_replacement.SharedMarginReplacementTests.test_required_shared_topup_restores_ratio_0_40) ... ok
+test_required_spot_down_15pct_perp_flat_basis_blowout (test_shared_margin_replacement.SharedMarginReplacementTests.test_required_spot_down_15pct_perp_flat_basis_blowout) ... ok
+test_shared_basis_guard_upside_and_exact_boundary (test_shared_margin_replacement.SharedMarginReplacementTests.test_shared_basis_guard_upside_and_exact_boundary) ... ok
+test_shared_block_recovery_uses_40pct_target (test_shared_margin_replacement.SharedMarginReplacementTests.test_shared_block_recovery_uses_40pct_target) ... ok
+test_telegram_summary_uses_corrected_ratio (test_shared_margin_replacement.SharedMarginReplacementTests.test_telegram_summary_uses_corrected_ratio) ... ok
+test_emergency_exit_immediate_and_insufficient_reserve_warning (test_telegram_updates.UpdateTests.test_emergency_exit_immediate_and_insufficient_reserve_warning) ... Equity $10,000.00 | free cash $10,000.00 | funding $0.00 | positions []
+Equity $10,002.73 | free cash $7,180.03 | funding $0.00 | positions ['BTC']
+MARGIN   HYPE       Transferred 0.00 simulated reserve; ratio 0.153
+ALERT    HYPE       Margin warning: insufficient reserve; asset entry blocked
+MARGIN   HYPE       Transferred 0.00 simulated reserve; ratio 0.070
+EXIT     HYPE       emergency margin exit; taker fill; fees 3.0260; short equity 182.54
+ok
+test_failed_hourly_write_sends_nothing (test_telegram_updates.UpdateTests.test_failed_hourly_write_sends_nothing) ... ok
+test_hourly_content_and_no_duplicate_summary (test_telegram_updates.UpdateTests.test_hourly_content_and_no_duplicate_summary) ... ok
+test_immediate_event_selection (test_telegram_updates.UpdateTests.test_immediate_event_selection) ... ok
+test_immediate_margin_topup_from_monitor (test_telegram_updates.UpdateTests.test_immediate_margin_topup_from_monitor) ... Equity $9,994.08 | free cash $7,177.01 | funding $0.00 | positions ['HYPE']
+Equity $9,994.12 | free cash $7,177.01 | funding $0.04 | positions ['HYPE']
+MARGIN   HYPE       Transferred 360.01 simulated reserve; ratio 0.300
+ok
+test_maintenance_alert_immediate_after_commit (test_telegram_updates.UpdateTests.test_maintenance_alert_immediate_after_commit) ... ALERT    HYPE       Modeled maintenance breach: short collateral written off; spot valued at current mid; halt
+ok
+test_status_same_summary_does_not_advance_cursor (test_telegram_updates.UpdateTests.test_status_same_summary_does_not_advance_cursor) ... ok
+test_summary_events_bounded (test_telegram_updates.UpdateTests.test_summary_events_bounded) ... ok
+test_alternate_benchmark (test_v3.V3Tests.test_alternate_benchmark) ... ok
+test_dashboard_concurrent_read (test_v3.V3Tests.test_dashboard_concurrent_read) ... ok
+test_delayed_balance (test_v3.V3Tests.test_delayed_balance) ... ok
+test_failure_escalation (test_v3.V3Tests.test_failure_escalation) ... ok
+test_net_fee_rounding (test_v3.V3Tests.test_net_fee_rounding) ... ok
+test_risk_and_pending_settlements (test_v3.V3Tests.test_risk_and_pending_settlements) ... Equity $9,994.08 | free cash $7,177.01 | funding $0.00 | positions ['HYPE']
+Equity $9,994.12 | free cash $7,177.01 | funding $0.04 | positions ['HYPE']
+ALERT    HYPE       Modeled maintenance breach: short collateral written off; spot valued at current mid; halt
+ok
+test_timeout (test_v3.V3Tests.test_timeout) ... ok
+test_unknown_oi_policy (test_v3.V3Tests.test_unknown_oi_policy) ... ok
+test_usd_volume (test_v3.V3Tests.test_usd_volume) ... ok
+
+----------------------------------------------------------------------
+Ran 121 tests in 0.176s
+
+OK
+
+REAL-DATA 90-DAY REGRESSION (public Hyperliquid data; no trades)
+Command configuration: python backtest.py --days 90 --execution maker --margin-mode shared
+Captured data during the updated replay, then replayed the prior build
+(commit 327cf4b) with identical metadata, candle arrays, funding settlements,
+and frozen end timestamp. All 11 configured assets passed universe validation.
+Window: 2026-09-17 00:00 UTC through 2026-12-16 00:00 UTC;
+warmup begins 2026-08-18 00:00 UTC.
+
+Metric                       Prior build                 Updated build
+Strategy return (%)          1.0293310111987086          1.0293310111987086
+Strategy funding (USD)       251.76184847685698          251.76184847685698
+Strategy cost (USD)          161.52410735698274          161.52410735698274
+Benchmark return (%)         1.316727095418746           1.316727095418746
+Benchmark funding (USD)      180.19711281448792          180.19711281448792
+Benchmark cost (USD)         50.324403272611164          50.324403272611164
+
+PASS: strategy +1.03%, funding 251.76, cost 161.52 match the supplied reference.
+PASS: complete parsed backtest JSON, including all headline metrics, event
+log, equity curves, configuration, universe and coverage, is exactly equal
+to the prior build after removing only the two newly added per_asset fields.
+PASS: strategy asset rows (ENA, HYPE, PURR, XPL, ZEC) reconcile to total
+funding, booked cost, impact and funding-minus-cost within float precision.
+PASS: benchmark per_asset has only HYPE and reconciles to benchmark totals.
+
+Fresh ledgers reconcile directly; prior paper ledgers retain explicitly
+unattributed pre-feature costs rather than inventing exact asset attribution.
