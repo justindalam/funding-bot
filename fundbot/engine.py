@@ -224,7 +224,7 @@ def step(s,cfg,t,markets,hist,prices,emit,benchmark=False,finish=False,benchmark
     idle_enabled=variant in ('idle','combined','portfolio')
     # Research variants are intentionally unavailable on live/paper entry
     # scripts. Profiles contain only data known at this completed hour.
-    if variant!='control' and any(not m.get('historical') for m in markets.values()):
+    if variant!='control' and not cfg.paper_live_execution and any(not m.get('historical') for m in markets.values()):
         raise ValueError('Research variants require historical snapshots')
     profiles={}
     if variant in ('persistence','exit','exit_reprice','portfolio'):
