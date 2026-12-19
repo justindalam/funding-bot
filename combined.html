@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Funding Lab · V5.8 comparison</title>
+<style>
+:root{--bg:#f3f6f6;--ink:#17333b;--muted:#546c72;--line:#dce5e5;--green:#067a66;--red:#a43836;--white:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:#132e38;color:white;padding:18px max(20px,5vw);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}header b{letter-spacing:1.6px;color:#7ce6c5}header small{color:#d1e0e4}
+main{max-width:1250px;margin:auto;padding:22px clamp(12px,3vw,40px)}h1{font-size:26px;letter-spacing:-.6px;margin:6px 0}h2{font-size:17px;margin:0 0 13px}p,small{color:var(--muted);line-height:1.55}
+section{background:white;border:1px solid var(--line);border-radius:11px;padding:17px;margin:14px 0;min-width:0}
+.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}select,button{font:inherit;border:1px solid #cfdbdc;border-radius:7px;background:white;color:var(--ink);padding:9px 12px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0}.card{background:white;border:1px solid var(--line);border-radius:10px;padding:13px}.card strong{display:block;font-size:23px;margin-top:5px}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;text-align:right;font-size:13px;white-space:nowrap}th,td{padding:11px;border-bottom:1px solid #edf1f1}th{background:#f4f7f7;color:#4c646b}td:first-child,th:first-child{text-align:left}tr.sel{background:#edf9f5}.plus{color:var(--green)}.minus{color:var(--red)}canvas{width:100%;height:300px;display:block}#tip{min-height:24px;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:12px;margin:7px 0}.legend span{font-weight:600}footer{color:var(--muted);font-size:12px;word-break:break-all}
+</style></head><body><header><b>FUNDING / LAB &nbsp; V5.8</b><small>Frozen 90-day historical simulation</small></header><main>
+<h1>Combined strategy vs fixed HYPE</h1>
+<p>Dynamic entry, early basis protection, and hypothetical yield on excess cash. The original benchmarks and margin assumptions are preserved.</p>
+<div id="controls" class="controls"></div><div id="overview"></div><div id="sens"></div><div id="details"></div>
+<footer id="foot"></footer></main>
+<script>
+const D=/*DATA*/;
+const fixed='Fixed HYPE', peer='Fixed HYPE + idle yield', combo='Combined candidate', noYield='Combined without idle yield', control='Dynamic entry';
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const $=id=>document.getElementById(id), n=(x,k=3)=>x==null?'—':Number(x).toLocaleString('en-US',{minimumFractionDigits:k,maximumFractionDigits:k}), date=t=>new Date(t).toISOString().slice(0,10), sgn=x=>'<span class="'+(x>=0?'plus':'minus')+'">'+(x>0?'+':'')+n(x)+'</span>';
+const names=[fixed,peer,control,noYield,combo], colors=['#7d8895','#c1812c','#5574b7','#42a69c','#008574'];
+let scenario='Historical 90 days', selected=combo;
+const group=()=>scenario==='Historical 90 days'?D.primary:D.stress[scenario];
+const table=(h,rows)=>'<div class=scroll><table><thead><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+function plot(){
+ const rows=group(),r=rows[combo],c=$('plot'),g=c.getContext('2d'),w=Math.max(c.clientWidth,220),h=300;
+ c.width=w*2;c.height=h*2;g.scale(2,2);g.font='12px system-ui';
+ const vals=names.map(k=>rows[k].curve.map(x=>100*(x/rows[k].metrics.capital-1))),v=vals.flat(),lo=Math.min(0,...v),hi=Math.max(0,...v),X=i=>55+(w-73)*i/(r.curve.length-1),Y=x=>15+250*(hi-x)/(hi-lo||1);
+ for(let i=0;i<=4;i++){let a=lo+(hi-lo)*i/4;g.fillStyle='#e0e7e7';g.fillRect(55,Y(a),w-73,1);g.fillStyle='#546c72';g.fillText(n(a,2)+'%',0,Y(a)+4);let j=Math.round(i*(r.curve.length-1)/4);g.fillText(date(r.start+j*3600000).slice(5),X(j)-14,290)}
+ vals.forEach((line,j)=>{g.strokeStyle=colors[j];g.lineWidth=names[j]===selected?2.8:1.2;g.setLineDash(j===1||j===3?[4,3]:[]);g.beginPath();line.forEach((a,i)=>g.lineTo(X(i),Y(a)));g.stroke()});
+ c.onpointermove=e=>{const i=Math.max(0,Math.min(r.curve.length-1,Math.round((e.offsetX-55)/(w-73)*(r.curve.length-1))));$('tip').textContent=new Date(r.start+i*3600000).toISOString().slice(0,13)+' UTC · '+names.map((k,j)=>k+' '+n(vals[j][i],2)+'%').join(' · ')};
+}
+function render(){
+ const rows=group(),m=rows[combo].metrics,b=rows[fixed].metrics,p=rows[peer].metrics,r=rows[selected],v=r.metrics;
+ $('controls').innerHTML='<label for=scenario>Scenario</label><select id=scenario>'+['Historical 90 days',...Object.keys(D.stress)].map(k=>'<option '+(k===scenario?'selected':'')+'>'+k+'</option>').join('')+'</select><label for=strategy>Inspect strategy</label><select id=strategy>'+names.map(k=>'<option '+(k===selected?'selected':'')+'>'+k+'</option>').join('')+'</select>';
+ $('scenario').onchange=e=>{scenario=e.target.value;render()};$('strategy').onchange=e=>{selected=e.target.value;render()};
+ $('overview').innerHTML='<div class=cards>'+[['Combined return',n(m.return_pct)+'%'],['Fixed HYPE',n(b.return_pct)+'%'],['Excess vs fixed',sgn(m.return_pct-b.return_pct)+' pp'],['Excess vs equal-yield HYPE',sgn(m.return_pct-p.return_pct)+' pp']].map(([k,z])=>'<div class=card><small>'+k+'</small><strong>'+z+'</strong></div>').join('')+'</div><section><h2>'+scenario+'</h2><p>'+date(r.start)+' to '+date(r.end)+' UTC · $10,000 per strategy</p><div class=legend>'+names.map((k,i)=>'<span style="color:'+colors[i]+'">● '+k+'</span>').join('')+'</div><canvas id=plot aria-label="Cumulative hourly returns"></canvas><div id=tip>Hover for hourly returns.</div>'+table(['Strategy','Return %','Max DD %','Sharpe','Funding $','Cost $','Idle interest $','Net profit $','Entries','Halted'],names.map(k=>{let x=rows[k].metrics;return [k,n(x.return_pct),n(x.drawdown_pct),n(x.sharpe,2),n(x.funding,2),n(x.cost,2),n(x.idle_yield,2),n(x.equity_change,2),x.entries,x.halted?'Yes':'No']}))+'</section>';
+ $('sens').innerHTML='<section><h2>Idle yield sensitivity · historical 90 days</h2><p>Apply identical hypothetical APR to both strategies on uncommitted excess cash above the 15% reserve.</p>'+table(['APR','Combined return %','Fixed HYPE return %','Difference pp','Combined interest $','Fixed interest $'],Object.entries(D.sensitivity).map(([rate,r])=>[rate+'%',n(r[combo].metrics.return_pct),n(r[peer].metrics.return_pct),sgn(r[combo].metrics.return_pct-r[peer].metrics.return_pct),n(r[combo].metrics.idle_yield,2),n(r[peer].metrics.idle_yield,2)]))+'</section>';
+ $('details').innerHTML='<section><h2>'+selected+' · '+scenario+'</h2>'+table(['Asset','Funding $','Trade costs $','Net carry $'],Object.entries(r.assets).map(([k,x])=>[k,n(x.funding,2),n(x.total_cost,2),n(x.net,2)]))+'<p>Interest and basis/other P&amp;L are portfolio-level: $'+n(v.idle_yield,2)+' / $'+n(v.basis_pnl,2)+'.</p><details><summary>Trade log</summary>'+table(['UTC','Action','Asset','Detail'],r.trades.map(([t,k,a,d])=>[new Date(t).toISOString().slice(0,16),esc(k),esc(a),esc(d)]))+'</details></section>';plot();
+ $('foot').textContent='Frozen dataset SHA-256 '+D.dataset+' · Maker-fill and impact simulation · Shared margin modeled · Hypothetical instantly available idle yield, no protocol integration.';
+}
+window.onresize=plot;render();
+</script></body></html>

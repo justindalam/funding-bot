@@ -192,7 +192,7 @@ def execute_command(command, s, cfg, markets, t, emit):
         s['operator_halt'] = True
         s['confirm'] = {}
         for a,o in list(s.get('maker_orders',{}).items()):
-            if o['opening']:
+            if o['opening'] and not o.get('exec_id'):  # a filled spot leg is not a resting order
                 del s['maker_orders'][a]
                 emit('cancel',a,'Pending maker entry canceled by operator halt')
         result = 'HALT: new entries disabled; existing positions remain open.'

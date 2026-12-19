@@ -24,13 +24,13 @@ def initialize_asset_costs(s):
 def empty_cost():
     return dict(fees=0.,shortfall=0.,impact=0.,fills=0)
 
-def record_asset_cost(s,asset,t,fee,shortfall,impact):
+def record_asset_cost(s,asset,t,fee,shortfall,impact,*,fills=2):
     # Both a paired opening and a paired closing fill book two legs.
     # Exact modeled booking times also cover between-hour risk/operator exits.
     totals=s['asset_costs'].setdefault(asset,empty_cost())
     bucket=s['cost_buckets'].setdefault(str(t),{}).setdefault(asset,empty_cost())
     for row in (totals,bucket):
-        row['fees']+=fee; row['shortfall']+=shortfall; row['impact']+=impact; row['fills']+=2
+        row['fees']+=fee; row['shortfall']+=shortfall; row['impact']+=impact; row['fills']+=fills
 
 def per_asset_results(s):
     """All-time breakdown, including closed or zero-funding positions."""

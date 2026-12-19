@@ -89,6 +89,18 @@ class API:
             name=a['name']; mark=number(c.get('markPx')); mid=number(c.get('midPx'))
             result[name]=dict(asset=name,perp=mid,mark=mark,perp_volume=number(c.get('dayNtlVlm')),oi=number(c.get('openInterest'))*mark,perp_decimals=int(a['szDecimals']),max_leverage=number(a.get('maxLeverage')),**spots.get(name,{}))
         return result
+    def recent_trades(self,coin):
+        """Public tape: [{coin,side,px,sz,time,tid}], newest trades only (V6 paper fills)."""
+        rows=self.post(dict(type='recentTrades',coin=coin))
+        if not isinstance(rows,list): raise ValueError('Invalid trades response')
+        out=[]
+        for r in rows:
+            px,sz=number(r.get('px')),number(r.get('sz'))
+            if px>0 and sz>0: out.append(dict(px=px,sz=sz,time=int(r['time']),tid=int(r.get('tid',0)),side=r.get('side')))
+        return sorted(out,key=lambda x:(x['time'],x['tid']))
+    def minute_candles(self,coin,start,end):
+        rows=self.post(dict(type='candleSnapshot',req=dict(coin=coin,interval='1m',startTime=start,endTime=end)))
+        return [dict(t=int(r['t']),T=int(r['T']),low=number(r['l']),high=number(r['h']),volume=number(r['v'])) for r in rows or []]
     def book(self,coin):
         b=self.post(dict(type='l2Book',coin=coin)); return b['levels']
 

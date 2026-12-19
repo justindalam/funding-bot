@@ -1,3 +1,404 @@
+# Funding Bot V6 | Spot-first forward paper trading
+
+V6 is the first build that can paper trade the current model. It is not a new
+strategy. It runs the V5.1 cost-aware entry gate (30-day forecast, 2x cost
+coverage) and the V5.11 spot-first execution against live Hyperliquid books in
+paper mode, and logs every hedge so the assumed 2/5/10 bp perp slippage ladder
+can be replaced with a measurement. No orders are sent anywhere.
+
+## Run it
+
+```bash
+python paper.py --loop --db data/paper.sqlite
+```
+
+The first log line must read
+`V6 paper config | execution=maker ... dynamic_entry=True forecast_days=30 cost_multiple=2 variant=portfolio spot_first=True paper_live_execution=True fill_rule=trade_through ...`.
+If it does not show the gate and spot-first on, the run is not measuring V6.
+
+`--loop` is required. Without it there is no execution worker, so spot-first
+orders post but can never fill (a warning says so).
+
+## Which modes run spot-first
+
+| Command | Entry gate | Execution | Measures V6? |
+|---|---|---|---|
+| `paper.py --loop` (default) | 30d / 2x | Spot-first, live tape and books, simulated IOC hedge | **Yes** |
+| `paper.py --loop --no-spot-first` | 30d / 2x | Paired maker limits filled from hourly candles (V5.1 control path) | No |
+| `paper.py --loop --no-dynamic-entry --no-spot-first` | Fixed 10% bar | Exactly the pre-V6 paper config | No (v4 control) |
+| `paper.py --no-dynamic-entry` alone | | Refused: spot-first needs the gate | |
+| `paper.py` without `--loop` | as above | No execution worker; spot-first orders never fill | No |
+| `v511_study.py`, `study.py` with `spot_first=True` | 30d / 2x | Historical candle model, every hedge assumed to fill in full | Backtest only |
+| `live.py` (testnet) | none | Its own manual `open_pair`; not wired to the strategy | No |
+
+## How a pair event runs in paper
+
+1. The hourly loop decides entries and exits exactly as in V5.11 and posts the
+   spot leg only, as a post-only limit at the touch.
+2. The execution worker (`fundbot/executor.py`, every 1 s) polls the public
+   spot tape (`recentTrades`, every 5 s per resting order). Under the default
+   `trade_through` rule a fill counts only when a trade prints strictly
+   through the posted level. A print at the level is logged as a touch and is
+   not a fill. If the tape skipped trades between polls, 1-minute candles over
+   the gap are checked, with the fill timed at the end of that minute.
+3. On a fill the worker records the perp and spot books and starts a 60 s
+   deadline. It hedges the residual with limit IOCs priced off the last
+   observed perp touch, widening 2, 5, 10, 20, then 30 bp (the existing
+   `max_slippage` cap), every 2 s. Each IOC is simulated against the book that
+   exists when it arrives, so a moved market can produce a zero or partial fill.
+4. At the deadline any residual is compensated:
+   - Entry: the excess spot is sold at taker within the 30 bp cap.
+   - Exit: the remaining perp short is bought back within the cap. The spot is
+     never re-bought, so the thin spot book stays maker-only outside emergencies.
+   If compensation does not fill in full, the event halts (engine halt, alert,
+   no new entries).
+5. Every transition is written to SQLite before the next one. An attempt is
+   stored as pending before it is simulated, so a crash in between shows up on
+   restart as an unknown outcome and halts. It is never retried.
+6. The next hourly step books the event at the measured prices: the matched
+   units, the perp VWAP and any compensation loss. A pair that already exists
+   is booked even if eligibility has since changed (with an alert), because it
+   exists. Orders whose spot leg filled (`exec_id`) can no longer be canceled
+   by the operator HALT, a risk halt, an eligibility recheck or the 4-hour
+   patience timeout.
+7. Unmatched cap: if residual still unhedged after at least one IOC exceeds
+   10% of equity across assets, new entries are blocked until it clears.
+   Resting spot entries are canceled at the next hourly step, or at once if
+   they fill while blocked. This blocks entries; it never liquidates.
+8. Entry patience: an entry with no tape fill after 4 hours is canceled with no
+   exposure. An ordinary exit with no tape fill after 4 hours closes both legs
+   at taker on the current book, as in V5.11. Hourly candles never fill V6
+   paper orders.
+
+## What to read after the run
+
+| Table | One row per | Key fields |
+|---|---|---|
+| `hedge_log` | spot fill (entry or exit) | `hedge_slip_bps` vs perp mid at the fill, `unmatched_ms`, `detection_latency_ms`, IOC limits, residual after each attempt, compensation qty/price, `basis_vs_spot_fill_bps` |
+| `order_log` | posted spot order | posted level, posted time, touched/touched_at, traded_through/through_at, `through_volume`, `filled_at`, outcome, `tape_gaps`, reprices |
+| `exec_events` | pair event | full state machine record (JSON) |
+
+```sql
+SELECT side, COUNT(*), AVG(hedge_slip_bps), AVG(unmatched_ms)/1000.0 FROM hedge_log GROUP BY side;
+SELECT side, AVG(outcome='filled'), AVG(touched), AVG(traded_through) FROM order_log WHERE outcome IS NOT NULL GROUP BY side;
+```
+
+Maker fill rate is `filled / (filled + canceled_or_expired)` in `order_log`.
+
+## Known measurement limits
+
+- Fill detection polls REST every 5 s, so the book captured "at the fill" is
+  the book at detection. `detection_latency_ms` records the gap. A live bot on
+  the `userFills` WebSocket would react in milliseconds, so measured slippage is
+  biased pessimistic by up to a few seconds of drift.
+- Trade-through fills the whole order on the first print through the level,
+  regardless of queue. `through_volume` is logged so a queue haircut (1x/2x/4x
+  the order size) can be applied to the same log afterward.
+- The engine's per-route cost buckets compare fills with the hourly mid.
+  `hedge_log` compares them with the mid at the fill moment and is the figure
+  to use.
+- Feeding measured slippage back into the gate is deferred until the log has
+  real data.
+- Halts persist. Inspect `exec_events` and `hedge_log`, then start a fresh
+  database. Do not clear a halt to hide a loss.
+
+## V6 parameters (`fundbot/config.py`, paper only)
+
+| Parameter | Default |
+|---|---|
+| `paper_fill_rule` | `trade_through` (`--fill-rule touch` is optimistic, research only) |
+| `hedge_ioc_offsets_bps` | 2, 5, 10, 20, 30 |
+| `hedge_retry_seconds` | 2 |
+| `hedge_deadline_seconds` | 60 |
+| `compensation_cap_bps` | none, meaning `max_slippage` (30 bp) |
+| `max_unmatched_pct` | 10% of equity |
+| `tape_poll_seconds` | 5 |
+
+The backtest never reads these. V5.10 paired maker (+1.627%), hybrid (-0.180%),
+the V5.11 slippage ladder, the frozen v4 control and the V5.1 gate control all
+reproduce exactly.
+
+# Funding Bot V5.8 | Combined research candidate
+
+V5.8 combines dynamic entry, early basis protection and hypothetical idle
+cash interest in the historical-only `Config(variant='combined', dynamic_entry=True)`
+configuration. These were the established entry control and two promising
+V5.7 research upgrades. The seven individual V5.7 alternatives and the V5.6
+research suite remain available. Persistence, dynamic exit, rotation, dynamic
+sizing and liquidity sizing are not included in this promoted combination.
+Live, paper and regular backtest scripts and their default parameters are unchanged.
+
+## Run the comparison
+
+```sh
+python -m pip install -r requirements.txt
+python combined_study.py --out runs/my-comparison
+python -m unittest discover -s tests -v
+```
+
+The included results are in runs/v58: comparison.json, comparison.csv,
+and an interactive dashboard.html that opens directly in a browser.
+The detailed report is V5.8_COMPARISON.md.
+
+The five primary experiments use the identical frozen 90-day window.
+They compare original passive fixed HYPE, fixed HYPE with the same hypothetical
+idle interest, dynamic entry, the combined candidate with zero interest,
+and the combined candidate with 5% assumed idle APR. Both passive cases
+continue to bypass the active entry/exit selection process and preserve the
+existing emergency risk management. The explicit benchmark idle overlay
+changes only simulated cash interest. The ordinary benchmark is exactly
+unchanged.
+
+The combined candidate retains the established 4% two-hour or 5% immediate
+early basis exit and 24-hour asset cooldown. The existing 10% emergency
+halt and model maintenance rules take priority. Idle cash accrues
+hourly using the preceding completed snapshot, excluding the 15% emergency
+reserve and committed pending entry cash. This assumes instantly redeemable
+interest with no lending fees, delays, counterparty or smart contract risk.
+There is no real lending integration or execution on mainnet. A zero-rate
+candidate tests the trading mechanism alone. The sensitivity group applies
+0%, 3%, 5%, 8% nominal APR to both candidate and passive HYPE. Default
+entry profitability and financing hurdle are not changed.
+
+Five stress comparisons repeat the original gradual and abrupt basis shocks,
+halved funding, doubled trading fees and negative funding week. Exact parity
+against the archived dynamic entry and passive HYPE results is required.
+The archive has already been studied; returns cannot establish generalization
+to unseen periods. The previous backtest data and execution limitations
+continue to apply.
+
+---
+
+# Funding Bot V5.7 | Independent strategy hypotheses
+
+This release keeps the V5.6 research suite and adds seven independent,
+opt-in historical experiments. No feature combination is selected or
+enabled for production. The entry and execution scripts (paper.py,
+backtest.py, live.py) are unchanged. The research baseline is the V5.1
+dynamic-entry configuration with a 30-day forecast, 2× cost multiple,
+maker execution, shared-margin simulation, $10,000 capital, three slots,
+50% per-asset cap and 15% reserve. All other parameters remain the same
+for the primary trials except the mechanism under study.
+
+Run from the extracted project directory with Python 3.11+.
+
+```sh
+python -m pip install -r requirements.txt
+python upgrades.py --out runs/my-upgrade-study
+python -m unittest discover -s tests -v
+```
+
+Open **runs/v57/dashboard.html** in your browser to explore the included
+study. The dashboard has six sections with clickable comparisons, hourly
+curves, per-asset cost attribution, chronological windows, stresses,
+capacity checks, hypothetical yield sensitivity and executed trades.
+`upgrades.csv` contains the metrics and `upgrades.json` contains the full
+configuration, candle counts, dataset hash, alerts, trade sequences and equity
+curves. See V5.7_RESEARCH_REPORT.md for the result interpretation.
+The V5.6 dashboard and study are still provided separately.
+
+## Independent research switches
+
+The Config.variant field allows exactly one of control, persistence,
+exit, rotation, sizing, liquidity, basis or idle. Non-control variants
+require dynamic_entry=True and historical snapshots. There is no new
+mainnet execution, borrowing, lending, bridge or external venue code.
+No real funds are transferred; cross-exchange arbitrage is excluded.
+All funding profiles use completed settlements through the decision
+hour and require a complete trailing 168-hour window.
+
+- Persistence requires positive trailing 6h and 24h annualized funding
+  and at least 75% strictly positive settlements over seven days.
+  Eligible candidates are ranked by their existing economic score times
+  that positive fraction. Pending entries recheck the gate.
+- Dynamic exit forecasts the next seven days using the less negative of
+  the 24h and 72h rates, provided both are negative. If projected losses
+  exceed conservative taker close cost, submit an exit using the existing
+  execution path, even before the 14-day hold. Existing exit reasons
+  remain. This rule is an additional exit; entry rules remain unchanged.
+- Rotation preserves the 5-point gap, 24h confirmation (consecutive
+  decision hours) and 14-day hold. Compare the lower of 7d and 30d
+  forecasts on each leg's current short notional, rather than a 7d-only
+  comparison. Require incremental expected funding greater than 2×
+  estimated immediate taker switching costs. Among eligible aged
+  holdings, consider the lowest projected dollar funding. As in the
+  original maker flow, after an exit fills, entry selection is reevaluated
+  from current eligible assets. The intended replacement is not guaranteed.
+- Dynamic sizing scales baseline notional by forecast net APR on deployed
+  capital divided by 10%, clamped to 0.5×–1.5×, then caps the quantity
+  by available unreserved cash net of pending maker commitments and the
+  50% asset cap. A small price buffer protects maker limit reservations.
+  Actual fill checks still protect reserves and allocation. Held positions
+  are not resized.
+- Liquidity-adjusted sizing caps base notional at 0.25% of the lower of
+  current spot/perp hourly USD volumes and their trailing 24h average hourly
+  volumes, with the same small price buffer. Pending openings are canceled
+  when current volume or final execution prices invalidate the cap. Missing
+  volume blocks entry. Existing exits remain unrestricted by this cap.
+  These are volume proxies, not executable depth or queue-position data.
+- Early basis protection closes at taker at 5% absolute spot/mark divergence
+  or two consecutive hourly readings at or above 4%. It blocks that asset
+  for 24 hours after a protective exit. Existing emergency and maintenance
+  logic, including the 10% shared-margin emergency halt, takes precedence.
+  A price jump can cross both thresholds in one candle.
+- Idle yield credits a hypothetical 5% nominal APR hourly on prior
+  completed snapshot's uncommitted cash above the 15% emergency reserve;
+  openings awaiting fills exclude their committed cash. Accrual assumes
+  instantaneous free access and no protocol risk, withdrawal cost or
+  delay. Skipped ticks and halts do not accrue. The primary experiment
+  leaves the entry hurdle unchanged; supplementary experiments vary
+  assumed APR (0%, 3%, 5%, 8%) and separately price 5% into the existing
+  financing-cost gate. Compounding only occurs while interest stays idle.
+  Interest is separate from funding and asset trading costs.
+
+## Validation design
+
+The included window is 90 days with 30-day signal warmup. The dataset is
+frozen and checksum verified and the universe completeness guard is
+unchanged. Exact hourly equity, funding and cost parity are verified for
+the dynamic control, the 0% idle yield trial and the passive HYPE benchmark.
+No parameter optimization was used to select the illustrative rules. Three
+retrospective adjacent 30-day windows restart flat and force closure.
+They are not independent unseen validation. The original sample is already
+known and contains few independent entries.
+
+Nine synthetic stress scenarios are each replayed across all eight primary
+configurations: double fees, funding halved, 24h negative funding, 90% lower
+volume, gradual 2/4.5/7/15% spot-price reductions over four midpoint hours,
+abrupt 15% spot-price reduction, 72 hours of -0.01% hourly funding starting
+at the first replay hour, seven days of -0.01% hourly funding starting at
+day 45, and a 48-hour ETH spike (+0.06% hourly rate) followed by 48 hours
+of -0.01% from day 45. All funding shock signals and settlements are
+recomputed from the same synthetic funding path, with known timestamps.
+Price shock levels are applied to historical spot closes and candle
+ranges in the designated hours; perpetual prices are unchanged.
+Capacity tests use $50k and $100k for control, dynamic sizing and
+liquidity sizing. Historical fills still use atomic paired hourly
+maker fills, imputed spreads and capped 60-bps historical slippage.
+
+There are 116 results including passive HYPE, duplicate controls in
+different groups and sensitivity runs. They are not 116 independent
+historical samples. Research findings are presented without merging
+features or changing default production trading behavior.
+
+---
+
+# Funding Bot V5.6 | Offline research suite
+
+Open **runs/v56/dashboard.html** directly in a browser after extracting the ZIP. It contains the complete results and needs no server, exchange connection or credentials. The root research.html is a template. The existing paper dashboard is separate.
+
+Run the full study with Python 3.11+ from this directory.
+
+```sh
+python -m pip install -r requirements.txt
+python study.py --out runs/my-study
+python -m unittest discover -s tests -v
+```
+
+Use a different output directory to preserve earlier studies. Each contains dashboard.html, study.json with hourly equity, trades, settings, window hash, candle counts and fold scores, and experiments.csv with full-window metrics. Open another study.json from the dashboard to review a saved run. Click an experiment or heatmap cell to inspect it, hover for hourly values and open Trade log for fills. The viewer is offline. Rerun Python to recompute results.
+
+## Research design
+
+- V5.2 measures returns, drawdowns, costs, utilization and per-asset carry. Returns include basis P&L. Net carry equals signed funding less execution costs, including signed shortfall and impact. Basis P&L is the equity change left after carry. Concentration is the largest absolute asset carry divided by total absolute carry. Persistence is the percentage of positive held funding events at six-decimal event precision.
+- Daily observations use 24-hour intervals from the start and weekly losses use overlapping seven-day returns. Sharpe and Sortino assume zero hurdle and scale by √365 with sample standard deviation and root mean squared downside respectively. Calmar divides compounded annual return by max drawdown. Underwater spells include unfinished spells. Undefined ratios are blank. Annualization is an extrapolation.
+- Utilization averages spot entry cost plus posted margin excluding funding over elapsed hours. Deployed return uses that average denominator. Maker and fallback percentages use posted pairs as denominator, excluding forced closes from fallback. Cancellations can leave a gap. Break-even hours estimate cost per completed trade divided by mean funding per occupied slot-hour.
+- V5.3 tests eight fixed APR thresholds and 42 forecast horizon / cost multiple combinations. Passive HYPE is a separate reference. The research loop uses the same engine with cached trailing signals, checks the frozen dataset and requires exact hourly equity, funding and cost parity against three saved controls. The trading defaults remain unchanged.
+- V5.4 chooses the highest training return among dynamic runs ending flat without a halt. Smaller drawdown then grid order break ties. Zero trades can win. Each 30-day training window precedes a fresh 15-day test. The shared boundary close ends one period and seeds the next. Prior history supplies trailing signals. Three forward folds precede the final historical holdout. All dates have been inspected before. Fresh capital and forced closing costs make these short tests different from continuous trading, especially with the 14-day hold. Collect new data before making generalization claims.
+- V5.5 repeats both controls with doubled fees, doubled base slippage, halved funding including warmup, negative absolute rates for 24 hours, 50% and 10% remaining candle volume, a one-hour 15% spot drop across assets, six missed decision ticks with settlement catch-up, alternating masked maker opportunities, exclusion of the highest net carry asset, and taker execution. Timed shocks begin around day 45. Outage equity remains marked hourly. Shocks can change eligibility and trade selection. Nine capital levels per control span $1k to $1m. Historical volume is a liquidity proxy. The 60 bps cap and atomic simulated fills can overstate capacity.
+- V5.6 provides the interactive viewer. Stress and capacity chart references always use unshocked $10k controls. The dashboard does not place orders.
+
+# Funding Bot V5.1 | Dynamic profitability experiment
+
+After installing requirements.txt with Python 3.11+, run:
+
+```sh
+python lab.py --dynamic
+python lab.py --dynamic --forecast-days 14 --cost-multiple 1.5 --financing-apr 0
+```
+
+Each invocation first reproduces the full frozen V4 report and aborts on
+mismatch. The dynamic variant runs separately. See runs/<UTC timestamp>/
+for the full reports, manifest and CSV. A completed default experiment
+is in research/dynamic-example/. Static sweeps still use --entries.
+Paper, live and ordinary CLI defaults remain unchanged.
+
+## Decision rule
+
+* Forecast the lower of trailing 7- and 30-day funding APRs over 30 days.
+  Multiply by rounded units times current mark times days/365.
+* Estimate both legs at entry and exit using current liquidity. Maker
+  estimates include both fees and historical participation impact without
+  assuming spread capture. Taker estimates include fees and adverse quote
+  differences. The taker quote already embeds historical impact.
+* Add optional simple annual financing expense on spot plus margin
+  capital (APR in percentage points, default zero). This affects screening
+  only. The replay ledger does not charge financing.
+* Require forecast APR strictly above the 6% exit threshold, positive
+  projected net and projected funding at least 2x estimated costs.
+  Rank by projected net divided by deployed capital. The original
+  rotation gap, confirmation and incumbent exit checks remain in force.
+* Recheck pending eligibility and recalculate for taker fallback.
+  Missing or zero hourly historical spot volume excludes new entries.
+  Forecast events show estimates for posts and attempted fills. Only
+  entry events indicate a booked trade. Forecasts use current indicative
+  prices. Actual maker fills use original posted limits.
+* The benchmark bypasses this screen. No sizing or risk settings changed.
+
+These are exploratory defaults. Funding persistence, closing liquidity
+and maker execution are uncertain. The 90-day period was already used
+during development. Five dynamic entries cannot establish a durable
+advantage. Test on a separate period before considering promotion.
+
+# Funding Bot V5.0 research starter
+
+The unchanged V4 trading engine at commit 3ef9c17 is the control.
+The online backtest CLI and offline lab share the same replay loop.
+The original V4 documentation follows below.
+
+## Reproduce the experiment
+
+Use Python 3.11+ from the unzipped funding-bot-v5 directory.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python lab.py
+python lab.py --entries 7 8 12
+python -m unittest discover -s tests -v
+```
+
+After dependency installation the lab runs offline. The first command with
+lab.py reproduces the full saved V4 JSON, including all events and both
+equity curves. The second runs that check first, then varies only entry APR
+for both funding averages. Use percentage points, e.g. 8 for 8%. This first
+experiment restricts entries to above the fixed 6% exit. No settings are
+promoted to paper or testnet. Each successful experiment creates a new
+runs/UTC-timestamp directory with the config, input and source hashes,
+per-run JSON and comparison.csv. The example output is in research/example/.
+The ordinary backtest.py CLI still fetches a rolling window.
+
+## Frozen data and interpretation
+
+research/control.json is the original V4 report. The original raw candles
+were not archived, so the replay input was reconstructed from cached funding
+and newly downloaded public candles and market metadata for that same period.
+The V4 universe validation ran during capture. The compressed JSON includes
+11 assets, hourly rates, spot and perp candles and metadata. NEAR has 2,054
+spot hours because its spot series begins later. The other spot series and
+all perp series have 2,880 hours. The lab verifies SHA-256 checksums and
+coverage before replay. The 30-day warmup begins 2026-08-18 00:00 UTC.
+The 90-day evaluation runs 2026-09-17 through 2026-12-16 00:00 UTC.
+
+This window was already inspected during development. Treat the sweep as
+in-sample exploration. It cannot establish an optimal entry threshold.
+Slot use is position-hours with settled funding divided by available
+slot-hours. Net funding excludes basis P&L. Portfolio return includes it.
+The historical listing map, modeled fills and impact, shared margin and
+OI assumptions remain those of V4. Future work includes collecting new
+windows, walk-forward validation and sensitivity analysis.
+
+---
 # Funding Bot v4
 
 Hyperliquid funding research, hourly historical replay, persistent paper trading, read-only dashboard and a separately gated testnet paired-order utility. **This is a research prototype, not a production trading system. Mainnet order execution is deliberately absent.** No API key is needed for research or paper trading.
@@ -359,3 +760,15 @@ execution shortfall for each fill. Its original cost total is preserved
 as explicit unattributed_legacy_cost alongside the newly attributed
 costs; the dashboard and weekly report disclose it. New ledgers and
 backtests reconcile directly without an unattributed balance.
+
+## V5.9 research: repriced maker exits
+
+The opt-in `exit_reprice` historical variant retains the existing dynamic forward-funding trigger and maker timeout. A pending forward-carry exit may reprice after an unsuccessful completed hour; the original four-hour deadline and all emergency rules are preserved. Optional `exit_maker_offset_bps` studies synthetic inside-spread quotes (real books retain their near touch). Neither quote improvement nor paired hourly candle fills are guaranteed on a real exchange. See [V5.9_EXIT_RESEARCH.md](V5.9_EXIT_RESEARCH.md) for the isolated results and limitations; run `python exit_study.py` to reproduce. The control, production scripts, V5.8 combined candidate, margin model and universe guard are unchanged.
+
+## V5.10 — Capital-efficient carry and positive basis trading
+
+New opt-in `variant='portfolio'` is historical only. It allocates uncommitted capital by eligible relative opportunities, tests concentration caps, preserves reserve/position limits, caps total exposure by volume, and allows confirmed economically justified partial rotations. It includes persistence, conservative positive-basis forecasts (prior median and two completed snapshots), basis-only convergence exits, early protective basis exits, V5.9 repricing, and optional mixed maker/taker simulation with an explicitly adverse hedge proxy. The full candidate, original controls, paired-maker and no-basis ablations, liquidity sensitivities and hypothetical idle yield are compared on the same frozen data. No live/paper default or order submission change. See [V5.10_PORTFOLIO_RESEARCH.md](V5.10_PORTFOLIO_RESEARCH.md), and run `python portfolio_study.py` for reproducible JSON, CSV, and offline dashboard. Basis convergence and millisecond hedge execution are not established by hourly candles.
+
+## Dedicated paired-maker edition runner
+
+To run the exact V5.10 75%-cap paired-maker research candidate with the fixed HYPE benchmark, use `python paired_maker.py`. It reproduces the +1.62677% result and writes a focused comparison; see [PAIRED_MAKER_README.md](PAIRED_MAKER_README.md). The preset explicitly disables hybrid execution and remains historical-only. Neither the existing paper nor testnet-only live script has been switched to this unvalidated strategy.

@@ -84,6 +84,12 @@ def main():
         store.close()
     if not series: raise RuntimeError('No usable asset history')
     if benchmark and benchmark not in series: print(f'Benchmark {benchmark} unavailable; continuing without it'); benchmark=None
+    report=replay(cfg,metadata,series,funding,prices,candle_counts,warm,start,end,benchmark,a.strict_oi)
+    with open('data/backtest.json','w') as f: json.dump(report,f,indent=2)
+    print(json.dumps(report['results'],indent=2))
+
+def replay(cfg,metadata,series,funding,prices,candle_counts,warm,start,end,benchmark='HYPE',strict_oi=False):
+    # Both the standard CLI and offline research call the same replay loop.
     states=[new_state(cfg) for _ in range(2 if benchmark else 1)]; curves=[]; events=[]; windows={a:deque() for a in series}
     for t in range(warm+HOUR,end+1,HOUR):
         markets={}; hist={}
@@ -96,7 +102,7 @@ def main():
             # a stated OI proxy, current listing map, and participation slippage; never current volume.
             sv=[sp[h]['volume'] for h in range(t-23*HOUR,t+1,HOUR) if h in sp]; pv=[pp[h]['volume'] for h in range(t-23*HOUR,t+1,HOUR) if h in pp]
             if len(sv)<24 or len(pv)<24: continue
-            markets[name]={**metadata[name],'spot':sp[t]['close'],'perp':pp[t]['close'],'mark':pp[t]['close'],'high':pp[t]['high'],'spot_volume':sum(sv),'perp_volume':sum(pv),'oi':None,'allow_unknown_oi':not a.strict_oi,'historical':True,'spot_candle':sp[t],'perp_candle':pp[t]}
+            markets[name]={**metadata[name],'spot':sp[t]['close'],'perp':pp[t]['close'],'mark':pp[t]['close'],'high':pp[t]['high'],'spot_volume':sum(sv),'perp_volume':sum(pv),'oi':None,'allow_unknown_oi':not strict_oi,'historical':True,'spot_candle':sp[t],'perp_candle':pp[t]}
         if t<start: continue
         for i,s in enumerate(states):
             step(s,cfg,t,markets if i else {k:v for k,v in markets.items() if k in ASSETS},hist if i else {k:v for k,v in hist.items() if k in ASSETS},prices,lambda k,a,d:events.append(dict(t=t,portfolio=i,kind=k,asset=a,detail=d)),benchmark=i==1,finish=t==end,benchmark_asset=benchmark)
@@ -116,10 +122,10 @@ def main():
     results['margin_mode']=cfg.margin_mode
     results['execution_mode']=cfg.execution_mode
     results['benchmark_asset']=benchmark
-    results['historical_oi_policy']='reject unknown' if a.strict_oi else 'unknown; filter bypassed (optimistic)'
+    results['historical_oi_policy']='reject unknown' if strict_oi else 'unknown; filter bypassed (optimistic)'
     if benchmark: results['difference_pct_points']=results['strategy']['return_pct']-results['benchmark']['return_pct']
     results['assumptions']='Hourly close/volume proxies, current asset mapping, no historical OI or order books; base + participation slippage capped at 60bps per leg; modeled maintenance; benchmark uses same reserve and leverage.'
     if cfg.execution_mode=='maker': results['assumptions']+=' Synthetic near touch (close +/- historical slippage); paired all-or-nothing strict crossing in later candle, no independent-leg/queue modeling; timeout taker proxy; maker impact charged separately at limit fill.'
-    with open('data/backtest.json','w') as f: json.dump(dict(results=results,curve=curves,events=events),f,indent=2)
-    print(json.dumps(results,indent=2))
+    return dict(results=results,curve=curves,events=events)
+
 if __name__=='__main__': main()

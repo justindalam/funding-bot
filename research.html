@@ -1,0 +1,89 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Funding research · V5.6</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f6;color:#142c37;font:14px system-ui;font-variant-numeric:tabular-nums}
+header{background:#102b35;color:white;padding:20px 5%;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+b.logo{letter-spacing:2px;color:#75e4c3}main{max-width:1320px;padding:24px 4%;margin:auto}
+nav,.line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}nav{margin-bottom:24px}
+button,select,label{font:inherit;cursor:pointer;border:1px solid #cfdadc;border-radius:7px;background:white;padding:9px 13px;color:inherit}
+label{background:transparent}button:hover,button.active{background:#10675b;color:white}
+h1{font-size:26px;letter-spacing:-.8px;margin:8px 0}h2{font-size:17px;margin:4px 0 14px}
+p,small{color:#536771;line-height:1.55}header small{color:#c3d5dc}
+section,.card{background:white;border:1px solid #dce4e6;border-radius:12px;padding:18px;margin:14px 0;overflow:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}.card{margin:5px 0;padding:14px}.card strong{display:block;font-size:23px;margin-top:6px}
+table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right;font-size:13px}td,th{padding:11px;border-bottom:1px solid #edf0f2}
+th{color:#48616d;background:#f4f7f8;position:sticky;top:0}td:first-child,th:first-child{text-align:left}tr:hover td,.sel{background:#ebf8f4}
+[data-run],[data-sort]{cursor:pointer}[data-run]{color:#096559;font-weight:600}
+canvas{width:100%;height:290px;display:block}.scroll{max-height:510px;overflow:auto}.bad{color:#aa4227}
+#tip{font:13px monospace;min-height:32px}footer{padding:15px 0;overflow-wrap:anywhere}
+</style>
+<header><div><b class=logo>FUNDING / LAB</b>　 V5.6　　 <small>Offline research</small></div>
+<div class=line><label>Open study.json<input hidden type=file id=file accept=".json"></label><label id=download>Save results ↓</label></div></header>
+<main><nav id=nav></nav><div id=body></div><footer id=foot></footer></main>
+<script>
+let D=/*DATA*/;
+const $=id=>document.getElementById(id),esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),
+fmt=x=>x==null?'—':typeof x=='number'?x.toLocaleString('en-US',{maximumFractionDigits:3}):esc(x),
+date=t=>new Date(t).toISOString().slice(0,10),base='30d × 2',fixed='Fixed 10%',
+tabs=['Overview','Optimizer','Walk-forward','Stress tests','Capacity','Trade log'];
+let page=0,chosen=base,sort='return_pct',dir=-1,filter='',all;
+function table(headers,rows){return '<div class=scroll><table><thead><tr>'+headers.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'}
+function panel(title,html){return '<section><h2>'+title+'</h2>'+html+'</section>'}
+function link(k,v){return '<button data-run="'+esc(k)+'" class="'+(k===chosen?'sel':'')+'">'+esc(v??k)+'</button>'}
+function list(group){
+ let cols={return_pct:'Return %',drawdown_pct:'Drawdown %',sharpe:'Sharpe',funding:'Funding $',cost:'Cost $',impact:'Impact $',entries:'Entries',utilization_pct:'Deployed %',halted:'Halted',open_end:'Open at end'};
+ let keys=Object.keys(group).filter(k=>k.toLowerCase().includes(filter.toLowerCase()));
+ keys.sort((a,b)=>{let x=group[a].metrics[sort],y=group[b].metrics[sort];return x==null?1:y==null?-1:dir*(x-y)});
+ return table(['Experiment',...Object.entries(cols).map(([k,v])=>'<span data-sort="'+k+'">'+v+(sort===k?(dir>0?' ↑':' ↓'):' ↕')+'</span>')],keys.map(k=>[link(k),...Object.keys(cols).map(c=>fmt(group[k].metrics[c]))]))
+}
+function chart(r){
+ const c=$('plot'),g=c.getContext('2d'),w=c.clientWidth,h=290;
+ c.width=w*2;c.height=h*2;g.scale(2,2);
+ const lines=[r,D.runs[fixed],D.runs['Passive HYPE']].map(x=>x.curve.map(y=>100*(y/x.metrics.capital-1)));
+ const lo=Math.min(...lines.flat()),hi=Math.max(...lines.flat()),X=i=>50+i*(w-68)/(lines[0].length-1),Y=v=>15+(hi-v)*240/(hi-lo||1);
+ g.font='12px system-ui';g.fillStyle='#58707b';
+ for(let i=0;i<=4;i++){let v=lo+(hi-lo)*i/4;g.fillText(v.toFixed(2)+'%',0,Y(v)+4);g.fillStyle='#e6ecef';g.fillRect(50,Y(v),w-68,1);g.fillStyle='#58707b'}
+ for(let i=0;i<=4;i++)g.fillText(date(r.start+(r.end-r.start)*i/4).slice(5),X((lines[0].length-1)*i/4)-16,280)
+ for(let j of [2,1,0]){g.strokeStyle=['#008069','#5364b4','#ca7926'][j];g.lineWidth=j?1.3:2.3;g.beginPath();lines[j].forEach((v,i)=>g.lineTo(X(i),Y(v)));g.stroke()}
+ c.onpointermove=e=>{let i=Math.max(0,Math.min(lines[0].length-1,Math.round((e.offsetX-50)/(w-68)*(lines[0].length-1))));
+ $('tip').textContent=new Date(r.start+i*3600000).toISOString().slice(0,13)+' UTC   '+lines.map(l=>fmt(l[i])+'%').join('   /   ')}
+}
+function draw(){
+ all={...D.runs,...D.stress,...D.capacity};
+ let r=all[chosen],m=r.metrics;
+ $('nav').innerHTML=tabs.map((v,i)=>'<button data-tab="'+i+'" class="'+(page===i?'active':'')+'">'+v+'</button>').join('');
+ let picker='<select aria-label="Experiment" id=pick>'+Object.keys(all).map(k=>'<option '+(k===chosen?'selected':'')+'>'+esc(k)+'</option>').join('')+'</select>';
+ let html='<h1>'+tabs[page]+'</h1><p>'+date(r.start)+' – '+date(r.end)+' UTC　·　90 days　·　Shared margin　·　Historical simulation</p>';
+ if(page===0||page===5)html+=picker;
+ if(page===0){
+ html+='<div class=cards>'+Object.entries({'Return %':m.return_pct,'Drawdown %':m.drawdown_pct,'Funding $':m.funding,'Cost $':m.cost,'Net carry $':m.net_carry,'Basis P&L $':m.basis_pnl}).map(([k,v])=>'<div class=card><small>'+k+'</small><strong>'+fmt(v)+'</strong></div>').join('')+'</div>';
+ html+=panel('Cumulative return · %','<b style="color:#008069">● Selected</b>　 <b style="color:#5364b4">● Fixed 10%</b>　 <b style="color:#b3671a">● Passive HYPE</b><canvas id=plot></canvas><div id=tip>Move across the chart for hourly returns. Controls use original market conditions and $10k.</div>');
+ html+=panel('Asset attribution · USD',table(['Asset','Funding','Fees','Shortfall','Impact','Total cost','Net carry','Contribution %','Positive hours %'],Object.entries(r.assets).map(([k,v])=>[esc(k),...[v.funding,v.fees,v.shortfall,v.impact,v.total_cost,v.net,v.contribution_pct,v.positive_hours_pct].map(fmt)]))+'<p>Net carry excludes basis P&L. Contribution uses signed net carry. Positive hours measure funding persistence while held.</p>');
+ let pairs=Object.entries(m).map(([k,v])=>[esc(k.replaceAll('_',' ')),fmt(v)]);
+ html+=panel('Performance & execution',table(['Metric','Value','Metric','Value'],pairs.filter((_,i)=>i%2===0).map((p,i)=>p.concat(pairs[i*2+1]||['','']))));
+ }
+ if(page===1){
+ let grid=D.grid.map(k=>D.runs[k].metrics.return_pct),limit=Math.max(...grid.map(Math.abs))||1;
+ html+=panel('Net return % by forecast horizon and cost multiple',table(['Days / multiple',1,1.25,1.5,2,2.5,3,4],[7,14,21,30,45,60].map((d,i)=>[d,...grid.slice(i*7,i*7+7).map((v,j)=>'<div style="padding:4px;background:rgba('+(v<0?'188,66,35':'0,137,108')+','+Math.abs(v)/limit+')">'+link(D.grid[i*7+j],v.toFixed(3))+'</div>')]))+'<p>Each cell opens a run. Full-window rankings are exploratory. Similar cells can represent identical trades.</p>')
+ }
+ if([1,3,4].includes(page)){
+ let group=[null,D.runs,null,D.stress,D.capacity][page];
+ html+=panel(['','Full-window leaderboard','','One shock at a time','Starting capital'][page],'<input id=filter placeholder="Filter experiments" style="padding:9px;margin-bottom:10px" value="'+esc(filter)+'"><div id=list>'+list(group)+'</div>');
+ html+='<p>'+(['','','','Shocks start halfway through the replay where applicable. Depth uses candle volume. Half maker opportunities masks alternating hours. Remove excludes the highest net carry asset.','Modeled impact caps at 60 bps per leg including base slippage. Large balances can exceed realistic fill capacity.'][page])+'</p>'
+ }
+ if(page===2){
+ html+=panel('Rolling selection · 30 days training / 15 days testing',table(['Phase','Train from','Test from','To','Selected','Train %','Test %','Fixed %','Dynamic %'],D.folds.map(f=>[esc(f.phase),date(f.train_start),date(f.test_start),date(f.end),esc(f.pick),...[f.train,f.selected,f.fixed,f.dynamic].map(fmt)]))+'<p>Highest eligible training return wins. Each window starts flat and requests a final close. The final period was already seen in earlier research. These are retrospective tests.</p>');
+ html+=panel('Training returns · %',table(['Parameters',...D.folds.map(f=>date(f.train_start))],D.grid.map(k=>[esc(k),...D.folds.map(f=>fmt(f.scores[k]))])))
+ }
+ if(page===5)html+=panel('Executed pairs',table(['UTC','Side','Asset','Execution'],r.trades.map(([t,k,a,d])=>[new Date(t).toISOString().slice(0,16),esc(k),esc(a),esc(d)])));
+ $('body').innerHTML=html;
+ if($('plot'))chart(r);
+ if($('pick'))$('pick').onchange=e=>{chosen=e.target.value;draw()};
+ if($('filter'))$('filter').oninput=e=>{filter=e.target.value;$('list').innerHTML=list([null,D.runs,null,D.stress,D.capacity][page])};
+ $('foot').innerHTML='<small>Frozen sample · '+Object.keys(D.counts).length+' assets · Historical open interest unavailable · Candle-based execution · Annualized results extrapolate a short sample<br>SHA-256　'+esc(D.dataset)+'</small>'
+}
+document.onclick=e=>{let x=e.target.dataset;if(x.tab){page=+x.tab;filter=''}else if(x.run){chosen=x.run;page=0;scrollTo(0,0)}else if(x.sort){dir=sort===x.sort?-dir:-1;sort=x.sort}else return;draw()};
+$('file').onchange=async e=>{let old=D;try{let x=JSON.parse(await e.target.files[0].text());if(x.version!=='5.6')throw Error();D=x;chosen=base;page=0;draw()}catch{D=old;draw();alert('Choose a V5.6 study.json file.')}};
+$('download').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(D)],{type:'application/json'}));a.download='study.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+window.onresize=()=>{if($('plot'))chart(all[chosen])};draw();
+</script></html>

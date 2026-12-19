@@ -48,7 +48,7 @@ def risk_cycle(path, cfg=Config(), api=None, clock=None, control=None):
             for a in closed:
                 defer_funding(s,a,original[a],t)
             for a,o in list(s.get('maker_orders',{}).items()):
-                if o['opening'] and (s['halt'] or a in s.get('entry_blocked',set())):
+                if o['opening'] and not o.get('exec_id') and (s['halt'] or a in s.get('entry_blocked',set())):
                     del s['maker_orders'][a]; emit('cancel',a,'Pending maker entry canceled by risk halt or asset block')
             for command in commands:
                 result=execute_command(command,s,cfg,markets,t,emit)

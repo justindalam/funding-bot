@@ -44,7 +44,10 @@ def paper_cycle(path='data/paper.sqlite',cfg=Config(),api=None,clock=None,contro
                     end=min(t,cursor+4998*HOUR)
                     prices[a].update({h:x['close'] for h,x in api.candles(a,cursor,end).items()}); cursor=end
             m=markets.get(a,{})
-            if cfg.execution_mode=='maker' and a in initial.get('maker_orders',{}) and m.get('spot_coin'):
+            # Maker fills (pre-V6) need the completed candle; the portfolio/liquidity
+            # variants size every candidate from it, so fetch it for them too.
+            sized=cfg.variant in ('portfolio','liquidity') and (p or liquid(m,cfg))
+            if m.get('spot_coin') and ((cfg.execution_mode=='maker' and not cfg.paper_live_execution and a in initial.get('maker_orders',{})) or sized):
                 m['spot_candle']=api.candles(m['spot_coin'],t-HOUR,t).get(t,{})
                 m['perp_candle']=api.candles(a,t-HOUR,t).get(t,{})
             if p or a in initial.get('maker_orders',{}) or liquid(m,cfg):
@@ -61,7 +64,14 @@ def paper_cycle(path='data/paper.sqlite',cfg=Config(),api=None,clock=None,contro
             for asset,pos in s['positions'].items():
                 if any(pos[k]!=initial['positions'][asset][k] for k in ('units','entered','last_funding')): raise RuntimeError('Concurrent position change; retry')
             initialize_reporting(s,store)
+            attached=[]
+            if cfg.paper_live_execution:
+                from . import executor
+                for asset,why in executor.reconcile(s,store):
+                    s['halt']=True; events.append(('alert',asset,f'HALT: reconciliation mismatch: {why}'))
+                attached=executor.attach(store,markets)
             step(s,cfg,t,markets,hist,prices,lambda k,a,d:events.append((k,a,d)))
+            if attached: executor.settle(store,s,attached)
             for k,a,d in events: store.event(t,k,a,d)
             if control is not None:
                 summary=summary_since_last(store,s,markets)

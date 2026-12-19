@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Funding Lab · V5.10 portfolio comparison</title><style>
+:root{--bg:#f3f6f6;--ink:#17333b;--muted:#546c72;--line:#dce5e5;--green:#067a66;--red:#a43836;--white:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:#132e38;color:white;padding:18px max(20px,5vw);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}header b{letter-spacing:1.6px;color:#7ce6c5}header small{color:#d1e0e4}
+main{max-width:1250px;margin:auto;padding:22px clamp(12px,3vw,40px)}h1{font-size:26px;letter-spacing:-.6px;margin:6px 0}h2{font-size:17px;margin:0 0 13px}p,small{color:var(--muted);line-height:1.55}
+section{background:white;border:1px solid var(--line);border-radius:11px;padding:17px;margin:14px 0;min-width:0}
+.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}select,button{font:inherit;border:1px solid #cfdbdc;border-radius:7px;background:white;color:var(--ink);padding:9px 12px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0}.card{background:white;border:1px solid var(--line);border-radius:10px;padding:13px}.card strong{display:block;font-size:23px;margin-top:5px}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;text-align:right;font-size:13px;white-space:nowrap}th,td{padding:11px;border-bottom:1px solid #edf1f1}th{background:#f4f7f7;color:#4c646b}td:first-child,th:first-child{text-align:left}tr.sel{background:#edf9f5}.plus{color:var(--green)}.minus{color:var(--red)}canvas{width:100%;height:300px;display:block}#tip{min-height:24px;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:12px;margin:7px 0}.legend span{font-weight:600}footer{color:var(--muted);font-size:12px;word-break:break-all}
+</style></head><body>
+<header><b>FUNDING / LAB &nbsp; V5.10</b><small>Frozen research archive · simulated execution only</small></header><main>
+<h1>Capital-efficient carry and basis portfolio</h1>
+<p>Compare the combined candidate, allocation caps, execution sensitivities and fixed HYPE. Idle yield is hypothetical; historical hybrid fills do not demonstrate actual execution latency.</p>
+<div class="controls"><label for="scenario">Scenario</label><select id="scenario"></select><label for="strategy">Inspect strategy</label><select id="strategy"></select></div>
+<div id="overview"></div><div id="details"></div><footer id="foot"></footer></main>
+<script>
+const D=/*DATA*/;
+const $=id=>document.getElementById(id), n=(x,k=3)=>x==null?'—':Number(x).toLocaleString('en-US',{minimumFractionDigits:k,maximumFractionDigits:k}), date=t=>new Date(t).toISOString().slice(0,10), esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+let scenario='90-day', selected=D.primary;
+const group=()=>D.results[scenario];
+const table=(h,rows)=>'<div class=scroll><table><thead><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+function plot(){
+ const rows=group(), r=rows[selected], c=$('plot');if(!c)return;
+ const keys=[...new Set(['Fixed HYPE','V5.1 dynamic entry',selected])].filter(k=>rows[k]);
+ const colors=['#b48b4c','#7b91bd','#008574'],g=c.getContext('2d'),w=Math.max(c.clientWidth,240),h=300;
+ c.width=w*2;c.height=h*2;g.scale(2,2);g.font='12px system-ui';
+ const values=keys.map(k=>rows[k].curve.map(x=>100*(x/rows[k].metrics.capital-1))),v=values.flat(),lo=Math.min(0,...v),hi=Math.max(0,...v),X=i=>55+(w-73)*i/(r.curve.length-1),Y=x=>15+250*(hi-x)/(hi-lo||1);
+ for(let i=0;i<=4;i++){let a=lo+(hi-lo)*i/4,j=Math.round(i*(r.curve.length-1)/4);g.fillStyle='#e0e7e7';g.fillRect(55,Y(a),w-73,1);g.fillStyle='#546c72';g.fillText(n(a,2)+'%',0,Y(a)+4);g.fillText(date(r.start+j*3600000).slice(5),X(j)-14,290)}
+ values.forEach((line,j)=>{g.strokeStyle=colors[j];g.lineWidth=keys[j]===selected?2.8:1.4;g.beginPath();line.forEach((a,i)=>{if(i===0)g.moveTo(X(i),Y(a));else g.lineTo(X(i),Y(a))});g.stroke()});
+ $('legend').innerHTML=keys.map((k,i)=>'<span style="color:'+colors[i]+'">● '+esc(k)+'</span>').join('');
+ c.onpointermove=e=>{const i=Math.max(0,Math.min(r.curve.length-1,Math.round((e.offsetX-55)/(w-73)*(r.curve.length-1))));$('tip').textContent=new Date(r.start+i*3600000).toISOString().slice(0,13)+' UTC · '+keys.map((k,j)=>k+' '+n(values[j][i],2)+'%').join(' · ')};
+}
+function render(){
+ const rows=group(),names=Object.keys(rows);if(!rows[selected])selected=rows[D.primary]?D.primary:names[0];
+ const r=rows[selected],v=r.metrics,b=rows['Fixed HYPE'].metrics;
+ $('scenario').innerHTML=Object.keys(D.results).map(k=>'<option '+(k===scenario?'selected':'')+'>'+esc(k)+'</option>').join('');
+ $('strategy').innerHTML=names.map(k=>'<option '+(k===selected?'selected':'')+'>'+esc(k)+'</option>').join('');
+ $('overview').innerHTML='<div class=cards>'+[['Selected return',n(v.return_pct)+'%'],['Fixed HYPE',n(b.return_pct)+'%'],['Difference',n(v.return_pct-b.return_pct)+' pp'],['Capital utilization',n(v.utilization_pct,1)+'%']].map(([k,z])=>'<div class=card><small>'+k+'</small><strong>'+z+'</strong></div>').join('')+'</div><section><h2>'+esc(scenario)+'</h2><p>'+date(r.start)+' to '+date(r.end)+' UTC · $10,000 per strategy</p><div id=legend class=legend></div><canvas id=plot aria-label="Cumulative portfolio returns"></canvas><div id=tip>Hover for hourly returns.</div>'+table(['Strategy','Return %','Max DD %','Funding $','Costs $','Idle $','Utilization %','Basis entries','Hybrid pairs','Halted'],names.map(k=>{const x=rows[k].metrics;return [esc(k),n(x.return_pct),n(x.drawdown_pct),n(x.funding,2),n(x.cost,2),n(x.idle_yield,2),n(x.utilization_pct,1),n(x.basis_entries,0),n(x.hybrid_pairs,0),x.halted?'Yes':'No']}))+'</section>';
+ $('details').innerHTML='<section><h2>'+esc(selected)+'</h2>'+table(['Asset','Funding $','Fees $','Shortfall $','Impact $','Total costs $','Net carry $'],Object.entries(r.assets).map(([k,x])=>[esc(k),n(x.funding,2),n(x.fees,2),n(x.shortfall,2),n(x.impact,2),n(x.total_cost,2),n(x.net,2)]))+'<p>Basis/other P&amp;L residual: $'+n(v.basis_pnl,2)+'. Basis-signal entries are counted separately from realized basis P&amp;L.</p>'+(r.execution_costs?table(['Fill path','Fees $','Shortfall $','Impact $','Total cost $','Leg fills'],Object.entries(r.execution_costs).map(([k,x])=>[esc(k),n(x.fees,2),n(x.shortfall,2),n(x.impact,2),n(x.total,2),x.fills])):'')+'<details><summary>Trades</summary>'+table(['UTC','Action','Asset','Detail'],r.trades.map(([t,k,a,d])=>[new Date(t).toISOString().slice(0,16),esc(k),esc(a),esc(d)]))+'</details></section>';plot();
+ $('foot').textContent='Dataset SHA-256 '+D.dataset+' · Historical simulations, not live orders or a lending integration.';
+}
+$('scenario').onchange=e=>{scenario=e.target.value;render()};$('strategy').onchange=e=>{selected=e.target.value;render()};window.onresize=plot;render();
+</script></body></html>
